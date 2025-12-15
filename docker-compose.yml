@@ -1,10 +1,8 @@
-version: '3.8'
 services:
-  vulnerable-web:
-    image: nginx:alpine
-    container_name: vulnerable-nginx
+  web:
+    image: nginx:1.27-alpine                    # фиксированная версия
+    container_name: web-frontend
     depends_on:
-      - insecure-db
       - app
     ports:
       - "8080:80"
@@ -12,30 +10,86 @@ services:
       - ./config/nginx.conf:/etc/nginx/nginx.conf:ro
     security_opt:
       - no-new-privileges:true
-    user: "nginx"
-  insecure-db:
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    mem_limit: 128m
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/health"]
+      interval: 30s
+
+  db:
     image: postgres:16-alpine
-    container_name: insecure-db
+    container_name: app-db
     environment:
-      - POSTGRES_PASSWORD=root
-      - POSTGRES_DB=vulnapp
-      - POSTGRES_USER=vulnuser
-    ports:
-      - "5432:5432"
+      POSTGRES_USER_FILE: /run/secrets/db_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: appdb
+    secrets:
+      - db_user
+      - db_password
+    # ports: УБРАНО — БД доступна только внутри сети
     volumes:
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+
   app:
-    image: python:3.11-alpine
-    container_name: vulnerable-app
+    image: python:3.12-slim                     # актуальная версия
+    container_name: app-backend
     depends_on:
-      - insecure-db
+      - db
     working_dir: /app
     volumes:
-      - ./app:/app:rw
+      - ./app:/app:ro                           # read-only код
     command: ["python", "app.py"]
     environment:
-      - APP_SECRET_KEY=hardcoded-in-env
-      - DB_URL=postgresql://vulnuser:root@insecure-db:5432/vulnapp
-      - DEBUG=true
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=appdb
+      # DEBUG=true → УДАЛЕНО
+    secrets:
+      - app_secret_key
+      - db_user
+      - db_password
     ports:
       - "5001:5000"
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+
+secrets:
+  db_user:
+    file: ./secrets/db_user.txt
+  db_password:
+    file: ./secrets/db_password.txt
+  app_secret_key:
+    file: ./secrets/app_secret_key.txt
+
+volumes:
+  postgres_data:
+
+networks:
+  frontend:
+  backend:
+    internal: true                              # backend недоступен извне

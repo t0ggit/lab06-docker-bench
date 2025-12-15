@@ -1,0 +1,48 @@
+services:
+  secure-web:
+    image: nginx:1.27-alpine                    # фиксированная версия
+    container_name: secure-web
+    # privileged: УДАЛЕНО
+    # network_mode: host → явный проброс порта
+    ports:
+      - "8080:80"
+    user: "101:101"                             # nginx user, не root
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/nginx.conf:ro  # read-only
+      # /:/hostroot → УДАЛЕНО
+      # docker.sock → УДАЛЕНО
+    cap_drop:
+      - ALL                                     # сбрасываем все capabilities
+    cap_add:
+      - CHOWN                                   # только необходимые для nginx
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true                  # запрет эскалации привилегий
+      # apparmor:unconfined → используем default профиль
+    read_only: true                             # immutable root filesystem
+    tmpfs:
+      - /var/cache/nginx                        # временная FS для кэша
+      - /var/run
+      - /tmp
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    mem_limit: 128m                             # ограничение памяти
+    cpus: 0.5                                   # ограничение CPU
+    pids_limit: 100                             # ограничение процессов
+    # command с apt-get install → УДАЛЕНО (лишние утилиты)
+    # debug-shell сервис → УДАЛЁН ПОЛНОСТЬЮ
+
+secrets:
+  api_credentials:
+    file: ./secrets/api_credentials.txt         # секреты в отдельных файлах
+
+networks:
+  app-network:
+    driver: bridge
