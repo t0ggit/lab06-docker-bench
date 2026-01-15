@@ -1,1 +1,3 @@
-Error connecting to docker daemon (does docker ps work?)
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/usr/bin/dumb-init": stat /usr/bin/dumb-init: no such file or directory
+
+Run 'docker run --help' for more information
